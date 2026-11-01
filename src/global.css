@@ -1,3 +1,25 @@
+/* Card fonts, used by the Card Frame page to redraw names */
+@font-face {
+  font-family: "Beleren";
+  src: url("./assets/fonts/beleren-b.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "MPlantin";
+  src: url("./assets/fonts/mplantin.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "MPlantin";
+  src: url("./assets/fonts/mplantin-i.ttf") format("truetype");
+  font-weight: normal;
+  font-style: italic;
+}
+
 /* Global reset and body styles */
 * {
   margin: 0;

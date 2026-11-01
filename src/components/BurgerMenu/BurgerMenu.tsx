@@ -1,4 +1,4 @@
-import { GitCompare, Image, Printer } from "lucide-react";
+import { GitCompare, Image, Printer, Scissors } from "lucide-react";
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import "./BurgerMenu.css";
@@ -59,6 +59,16 @@ export function BurgerMenu() {
             >
               <Image className="menu-icon" size={20} />
               Deck Showcase
+            </NavLink>
+          </li>
+          <li>
+            <NavLink
+              to="/custom-card"
+              className={({ isActive }) => (isActive ? "active" : "")}
+              onClick={closeMenu}
+            >
+              <Scissors className="menu-icon" size={20} />
+              Custom Card
             </NavLink>
           </li>
         </ul>
