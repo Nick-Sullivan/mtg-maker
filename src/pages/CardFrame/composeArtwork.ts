@@ -1,6 +1,4 @@
-import { ART_BOX } from "./frameGeometry";
 import { Region } from "./pixels";
-import { toPx } from "./renderCardFrame";
 
 // Where the artwork sits, in card px: its top-left corner and how much it is
 // scaled from its natural size.
@@ -9,9 +7,6 @@ export interface ArtTransform {
   x: number;
   y: number;
 }
-
-// The art window, matching the area the frame render clears.
-export const artBoxPx = (w: number, h: number): Region => toPx(ART_BOX, w, h);
 
 // The smallest scale that fills the art box, centred.
 export function coverTransform(
@@ -45,6 +40,8 @@ export function zoomAbout(
 // The artwork, cropped to the art window, with the frame drawn over it.
 export function composeCard(
   frame: HTMLCanvasElement,
+  // The art window the frame render found.
+  box: Region,
   art: HTMLImageElement,
   t: ArtTransform,
 ): HTMLCanvasElement {
@@ -52,7 +49,6 @@ export function composeCard(
   canvas.width = frame.width;
   canvas.height = frame.height;
   const ctx = canvas.getContext("2d")!;
-  const box = artBoxPx(frame.width, frame.height);
   ctx.save();
   ctx.beginPath();
   ctx.rect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);

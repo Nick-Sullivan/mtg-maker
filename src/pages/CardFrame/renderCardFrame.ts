@@ -3,6 +3,8 @@ import {
   ALT_PLATE,
   ART_BOX,
   MANA_SYMBOL,
+  MUTATE_BAND_PADDING,
+  MUTATE_BAND_STEP,
   NAME,
   PT_BOX,
   Rect,
@@ -17,6 +19,7 @@ import {
 import {
   analyseInk,
   eraseInk,
+  findArtBox,
   horizontalRuleRows,
   InkAnalysis,
   inkColor,
@@ -25,7 +28,7 @@ import {
   Region,
   RGB,
 } from "./pixels";
-import { drawRulesText, RulesContent } from "./textBox";
+import { drawRulesText, RULES, RulesContent, RulesSection } from "./textBox";
 
 export type PlateStyle = "dark" | "light";
 
@@ -51,6 +54,8 @@ export interface FrameResult {
   // False when the printed name or type line couldn't be lined up with the
   // font, which means this printing uses a different frame layout.
   textMatched: boolean;
+  // The art window on this scan, with x1 / y1 exclusive.
+  artBox: Region;
 }
 
 const NAME_FONT = "{size} Beleren";
@@ -159,10 +164,14 @@ export function renderCardFrame(
 
   if (options.rulesText) replaceRulesText(ctx, original, options);
 
-  if (options.removeArt) {
-    const art = toPx(ART_BOX, w, h);
-    ctx.clearRect(art.x0, art.y0, art.x1 - art.x0, art.y1 - art.y0);
-  }
+  const artBox = findArtBox(original, toPx(ART_BOX, w, h));
+  if (options.removeArt)
+    ctx.clearRect(
+      artBox.x0,
+      artBox.y0,
+      artBox.x1 - artBox.x0,
+      artBox.y1 - artBox.y0,
+    );
 
   const altName = options.altName.trim();
   if (altName) {
@@ -174,7 +183,7 @@ export function renderCardFrame(
   const textMatched =
     (!newName || !options.originalName || nameFit !== null) &&
     (!newType || !options.originalType || typeFit !== null);
-  return { canvas, textMatched };
+  return { canvas, textMatched, artBox };
 }
 
 function copyRegion(
@@ -249,16 +258,22 @@ function analyseTitle(data: ImageData, w: number, h: number): TitleAnalysis {
   const { clusters, x1 } = ink;
 
   // Mana symbols are a run of circle-sized clusters ending at the right.
+  // Symbols whose shadows touch (as on some frames) merge into one cluster a
+  // whole number of symbols wide.
   const minW = MANA_SYMBOL.minWidth * w;
   const maxW = MANA_SYMBOL.maxWidth * w;
   const minH = MANA_SYMBOL.minHeight * h;
   const maxGap = MANA_SYMBOL.maxGap * w;
+  const symbolsWide = (width: number) => {
+    for (let k = 1; k * minW <= width; k++)
+      if (width <= k * maxW + (k - 1) * maxGap) return true;
+    return false;
+  };
   let manaLeft: number | null = null;
   for (let i = clusters.length - 1; i >= 0; i--) {
     const c = clusters[i];
-    const width = c.right - c.left + 1;
     const isSymbol =
-      width >= minW && width <= maxW && c.bottom - c.top + 1 >= minH;
+      symbolsWide(c.right - c.left + 1) && c.bottom - c.top + 1 >= minH;
     const touchesPrevious =
       manaLeft === null
         ? x1 - c.right <= maxGap
@@ -373,8 +388,87 @@ function replaceRulesText(
   const ink = analyseInk(original, region, TEXT_BOX_INK_THRESHOLD);
   const colour = inkColor(original, ink, region.x1, [0, 0, 0]);
   const flavorBar = horizontalRuleRows(original, ink);
-  eraseInk(ctx, original, ink, region, "smooth", inPt, flavorBar);
-  drawRulesText(ctx, options.rulesText!, colour, options.symbols, pt);
+  const content = options.rulesText!;
+  const band = findMutateBand(ink);
+  if (!band) {
+    eraseInk(ctx, original, ink, region, "smooth", inPt, flavorBar);
+    drawRulesText(
+      ctx,
+      [{ content, top: RULES.top, bottom: RULES.bottom }],
+      colour,
+      options.symbols,
+      pt,
+    );
+    return;
+  }
+
+  // The band and the rest of the box are erased separately, so neither is
+  // filled from the other, and the edge between them is left alone. The
+  // edge's shadow would otherwise pass for a flavor bar.
+  for (const y of [...flavorBar])
+    if (y >= band.bandBottom - 8 && y <= band.restTop + 8) flavorBar.delete(y);
+  eraseInk(ctx, original, ink, { ...region, y1: band.bandBottom }, "smooth");
+  eraseInk(
+    ctx,
+    original,
+    ink,
+    { ...region, y0: band.restTop },
+    "smooth",
+    inPt,
+    flavorBar,
+  );
+
+  // The first ability (the mutate cost) goes on the band.
+  const [first, ...rest] = content.rules.trim().split("\n");
+  const scale = 1040 / h;
+  const padding = MUTATE_BAND_PADDING * 1040;
+  const sections: RulesSection[] = [
+    {
+      content: { rules: first, flavor: "" },
+      top: RULES.top,
+      bottom: band.bandBottom * scale - padding,
+    },
+    {
+      content: { rules: rest.join("\n"), flavor: content.flavor },
+      top: band.restTop * scale + padding,
+      bottom: RULES.bottom,
+    },
+  ];
+  drawRulesText(ctx, sections, colour, options.symbols, pt);
+}
+
+// Mutate cards set their mutate ability on a darker band across the top of the
+// text box. Finds the last row of the band and the first of the box below it,
+// from the biggest step in the box's background.
+function findMutateBand(
+  ink: InkAnalysis,
+): { bandBottom: number; restTop: number } | null {
+  const m = ink.rowMedians;
+  const reach = 12;
+  const median = (from: number, to: number) => {
+    const v = m.slice(from, to).sort((a, b) => a - b);
+    return v[v.length >> 1];
+  };
+  let best = { step: 0, at: 0, above: 0, below: 0 };
+  for (
+    let i = Math.round(m.length * 0.15);
+    i < Math.round(m.length * 0.85);
+    i++
+  ) {
+    const above = median(i - reach, i - 2);
+    const below = median(i + 3, i + reach);
+    if (Math.abs(below - above) > best.step)
+      best = { step: Math.abs(below - above), at: i, above, below };
+  }
+  if (best.step < MUTATE_BAND_STEP) return null;
+
+  // Between the two is a soft shadow, which belongs to neither.
+  const close = (v: number, level: number) => Math.abs(v - level) < 15;
+  let bandBottom = best.at;
+  while (bandBottom > 0 && !close(m[bandBottom], best.above)) bandBottom--;
+  let restTop = best.at;
+  while (restTop < m.length - 1 && !close(m[restTop], best.below)) restTop++;
+  return { bandBottom: ink.y0 + bandBottom, restTop: ink.y0 + restTop };
 }
 
 // Outline of the plate, shrunk inwards by `inset` px. The ends are concave

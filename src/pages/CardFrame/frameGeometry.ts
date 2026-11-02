@@ -11,12 +11,13 @@ export interface Rect {
   y1: number;
 }
 
-// Inside edge of the art window — the thin black outline around it is kept.
+// Roughly the inside edge of the art window, with x1 / y1 exclusive. It moves
+// by a few px between printings, so each scan's own is found from this.
 export const ART_BOX: Rect = {
-  x0: 58 / W,
-  y0: 118 / H,
-  x1: 685 / W,
-  y1: 577 / H,
+  x0: 57 / W,
+  y0: 116 / H,
+  x1: 689 / W,
+  y1: 578 / H,
 };
 
 // Interior of the title bar, between its black outlines.
@@ -79,13 +80,20 @@ export const TEXT_BOX: Rect = {
   x0: 55 / W,
   y0: 653 / H,
   x1: 684 / W,
-  y1: 947 / H,
+  y1: 955 / H,
 };
 
-// The power / toughness box, which overlaps the text box's bottom right.
+// A mutate card's band: the background steps by more than this (in luminance)
+// from the band to the rest of the box. Plain text boxes stay well under it.
+export const MUTATE_BAND_STEP = 40;
+// Space kept between the band's edge and the text either side of it.
+export const MUTATE_BAND_PADDING = 9 / H;
+
+// The power / toughness box, which overlaps the text box's bottom right,
+// from where its shadow starts.
 export const PT_BOX: Rect = {
-  x0: 572 / W,
-  y0: 918 / H,
+  x0: 578 / W,
+  y0: 924 / H,
   x1: 1,
   y1: 1,
 };

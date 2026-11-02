@@ -12,12 +12,12 @@ import "../DeckShowcase/DeckShowcase.css";
 import { loadImage } from "../DeckShowcase/imageLoader";
 import "./CardFrame.css";
 import {
-  artBoxPx,
   ArtTransform,
   composeCard,
   coverTransform,
   zoomAbout,
 } from "./composeArtwork";
+import { Region } from "./pixels";
 import { loadFrameFonts, PlateStyle, renderCardFrame } from "./renderCardFrame";
 import { symbolCodes } from "./textBox";
 
@@ -110,12 +110,13 @@ export function CardFrame() {
   const [textMatched, setTextMatched] = useState(true);
   // The rendered frame, before any uploaded artwork goes underneath it.
   const [frame, setFrame] = useState<HTMLCanvasElement | null>(null);
+  // The art window the frame render found on this scan.
+  const [artBox, setArtBox] = useState<Region | null>(null);
   const [artwork, setArtwork] = useState<HTMLImageElement | null>(null);
-  // Where the artwork sits, for a card of the given size.
+  // Where the artwork sits, for the art window with the given key.
   const [placement, setPlacement] = useState<{
     t: ArtTransform;
-    w: number;
-    h: number;
+    box: string;
   } | null>(null);
   const [fontsReady, setFontsReady] = useState(false);
 
@@ -234,6 +235,7 @@ export function CardFrame() {
       });
       setTextMatched(result.textMatched);
       setFrame(result.canvas);
+      setArtBox(result.artBox);
     }, 150);
     return () => clearTimeout(id);
   }, [
@@ -254,33 +256,26 @@ export function CardFrame() {
     symbols,
   ]);
 
-  // New artwork, or a card of a different size, starts filling the art box.
-  const cover =
-    frame && artwork
-      ? coverTransform(artwork, artBoxPx(frame.width, frame.height))
-      : null;
-  const transform =
-    placement &&
-    frame &&
-    placement.w === frame.width &&
-    placement.h === frame.height
-      ? placement.t
-      : cover;
+  // New artwork, or a card with a different art window, starts filling it.
+  const boxKey = artBox
+    ? `${artBox.x0},${artBox.y0},${artBox.x1},${artBox.y1}`
+    : null;
+  const cover = artBox && artwork ? coverTransform(artwork, artBox) : null;
+  const transform = placement && placement.box === boxKey ? placement.t : cover;
   // Updates from the latest placement, so rapid drags and wheel events
   // don't build on a stale one.
   const setTransform = useCallback(
     (update: (t: ArtTransform) => ArtTransform) => {
-      if (!frame || !artwork) return;
-      const { width: w, height: h } = frame;
+      if (!artBox || !boxKey || !artwork) return;
       setPlacement((prev) => {
         const current =
-          prev && prev.w === w && prev.h === h
+          prev && prev.box === boxKey
             ? prev.t
-            : coverTransform(artwork, artBoxPx(w, h));
-        return { t: update(current), w, h };
+            : coverTransform(artwork, artBox);
+        return { t: update(current), box: boxKey };
       });
     },
-    [frame, artwork],
+    [artBox, boxKey, artwork],
   );
 
   // Puts the artwork under the frame; cheap enough to rerun on every drag.
@@ -288,14 +283,16 @@ export function CardFrame() {
     const preview = previewRef.current;
     if (!frame || !preview) return;
     const output =
-      artwork && transform ? composeCard(frame, artwork, transform) : frame;
+      artBox && artwork && transform
+        ? composeCard(frame, artBox, artwork, transform)
+        : frame;
     outputRef.current = output;
     preview.width = output.width;
     preview.height = output.height;
     const ctx = preview.getContext("2d")!;
     ctx.clearRect(0, 0, preview.width, preview.height);
     ctx.drawImage(output, 0, 0);
-  }, [frame, artwork, transform]);
+  }, [frame, artBox, artwork, transform]);
 
   const handleArtFile = (file: File | undefined) => {
     if (!file || !file.type.startsWith("image/")) return;
@@ -352,10 +349,10 @@ export function CardFrame() {
 
   const zoom = transform && cover ? transform.scale / cover.scale : 1;
   const handleZoom = (value: number) => {
-    if (!frame) return;
-    const box = artBoxPx(frame.width, frame.height);
+    if (!artBox) return;
+    const { x0, y0, x1, y1 } = artBox;
     setTransform((t) =>
-      zoomAbout(t, value / zoom, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2),
+      zoomAbout(t, value / zoom, (x0 + x1) / 2, (y0 + y1) / 2),
     );
   };
 

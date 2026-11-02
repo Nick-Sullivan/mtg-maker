@@ -72,19 +72,26 @@ export function analyseInk(
   });
   rowMedians.splice(0, rowMedians.length, ...estimated);
 
+  // Textured frames (e.g. Nyx) speckle the background with stray pixels that
+  // pass for ink. A column needs a few ink pixels to count, and clusters only a
+  // pixel or two wide are dropped, so specks don't bridge the gaps.
+  const minColumnInk = Math.max(2, Math.round((3 * data.height) / 1040));
+  const minClusterWidth = Math.max(2, Math.round((3 * data.width) / 744));
   const clusters: Cluster[] = [];
   let current: Cluster | null = null;
   for (let x = x0; x <= x1; x++) {
     let top = Infinity;
     let bottom = -Infinity;
+    let count = 0;
     for (let y = y0; y <= y1; y++) {
       const diff = Math.abs(luminance(d, (y * w + x) * 4) - rowMedians[y - y0]);
       if (diff > threshold) {
         top = Math.min(top, y);
         bottom = Math.max(bottom, y);
+        count++;
       }
     }
-    if (top <= bottom) {
+    if (count >= minColumnInk) {
       if (current) {
         current.right = x;
         current.top = Math.min(current.top, top);
@@ -99,7 +106,15 @@ export function analyseInk(
   }
   if (current) clusters.push(current);
 
-  return { x0, y0, x1, y1, rowMedians, threshold, clusters };
+  return {
+    x0,
+    y0,
+    x1,
+    y1,
+    rowMedians,
+    threshold,
+    clusters: clusters.filter((c) => c.right - c.left + 1 >= minClusterWidth),
+  };
 }
 
 // The run of clusters from the left separated by no more than a word space,
@@ -193,6 +208,52 @@ export function horizontalRuleRows(
       for (let k = -3; k <= 3; k++) rows.add(a.y0 + i + k);
   });
   return rows;
+}
+
+// The art window as printed on this scan, which shifts by a few px between
+// printings. Each edge of `guess` is moved to the window's black outline: the
+// darkest line nearby, plus the blended pixels between it and the art. The
+// innermost of the darkest lines is taken, since the frame's other outlines
+// run parallel just outside. Unlike other regions, x1 and y1 are exclusive.
+export function findArtBox(data: ImageData, guess: Region): Region {
+  const w = data.width;
+  const d = data.data;
+  // How far the search reaches into the art and out into the frame.
+  const inward = Math.max(2, Math.round((6 * data.height) / 1040));
+  const outward = Math.max(2, Math.round((8 * data.height) / 1040));
+
+  // `start` is the first line outside the art and `dir` points away from it.
+  const edge = (vertical: boolean, start: number, dir: number) => {
+    const a0 = vertical ? guess.y0 : guess.x0;
+    const a1 = vertical ? guess.y1 : guess.x1;
+    // The corners are left out, where the outline turns.
+    const margin = Math.round((a1 - a0) / 10);
+    const profile: number[] = [];
+    for (let k = -inward; k <= outward; k++) {
+      const p = start + dir * k;
+      const line: number[] = [];
+      for (let s = a0 + margin; s < a1 - margin; s += 2)
+        line.push(
+          luminance(d, ((vertical ? s : p) * w + (vertical ? p : s)) * 4),
+        );
+      line.sort((m, n) => m - n);
+      profile.push(line[line.length >> 1]);
+    }
+    const darkest = Math.min(...profile);
+    let i = profile.findIndex((v) => v <= darkest + 8);
+    // Nothing inside to compare against, so the outline can't be told apart.
+    if (i === 0) return start;
+    const art = Math.max(...profile.slice(0, i));
+    while (i > 0 && profile[i - 1] < (darkest + art) / 2) i--;
+    return start + dir * (i - inward);
+  };
+
+  return {
+    x0: edge(true, guess.x0 - 1, -1) + 1,
+    y0: edge(false, guess.y0 - 1, -1) + 1,
+    x1: edge(true, guess.x1, 1),
+    y1: edge(false, guess.y1, 1),
+  };
 }
 
 // Paints over every ink pixel in `region`, plus a halo for the anti-aliasing.

@@ -52,6 +52,15 @@ export interface RulesContent {
   flavor: string;
 }
 
+// Part of the text box with its own text, centred between `top` and `bottom`
+// (px at 744x1040). Most cards have one; mutate cards set the mutate ability
+// on a band of its own above the rest.
+export interface RulesSection {
+  content: RulesContent;
+  top: number;
+  bottom: number;
+}
+
 type Piece =
   | { kind: "text"; text: string; italic: boolean }
   | { kind: "symbol"; code: string };
@@ -247,7 +256,7 @@ function drawRun(
 
 export function drawRulesText(
   ctx: CanvasRenderingContext2D,
-  content: RulesContent,
+  sections: RulesSection[],
   ink: RGB,
   symbols: Map<string, HTMLImageElement>,
   pt: PtObstacle | null,
@@ -258,14 +267,18 @@ export function drawRulesText(
     ...layout,
     originX: layout.originX * scale,
     rightX: layout.rightX * scale,
-    top: layout.top * scale,
-    bottom: layout.bottom * scale,
     maxCap: layout.maxCap * scale,
     minCap: layout.minCap * scale,
     ptPadding: layout.ptPadding * scale,
   };
-  const blocks = parse(content);
-  if (!blocks.length) return;
+  const parts = sections
+    .map((s) => ({
+      blocks: parse(s.content),
+      top: s.top * scale,
+      bottom: s.bottom * scale,
+    }))
+    .filter((part) => part.blocks.length);
+  if (!parts.length) return;
 
   const widthOf = (word: Word, cap: number) => {
     let width = 0;
@@ -284,9 +297,13 @@ export function drawRulesText(
     return ctx.measureText(" ").width;
   };
 
-  // Lays the text out with its first baseline at `first`, wrapping lines that
-  // would run into the P/T box.
-  const layOut = (cap: number, first: number): Layout => {
+  // Lays a part's text out with its first baseline at `first`, wrapping lines
+  // that would run into the P/T box.
+  const layOut = (
+    { blocks, top, bottom }: (typeof parts)[number],
+    cap: number,
+    first: number,
+  ): Layout => {
     const lines: LaidOutLine[] = [];
     const pitch = cap * L.lineHeight;
     let y = -pitch;
@@ -328,54 +345,64 @@ export function drawRulesText(
       });
     });
     const height = y + cap;
-    return { lines, height, fits: fits && height <= L.bottom - L.top };
+    return { lines, height, fits: fits && height <= bottom - top };
   };
 
-  // Shrink the text until it fits, then centre it vertically. Centring moves
-  // the lines, which can change what wraps around the P/T box, so settle it.
+  // Shrink the text until every part fits, so they all share one size.
   let cap = L.maxCap;
-  const firstFor = (height: number) =>
-    L.top + Math.max(0, (L.bottom - L.top - height) / 2) + cap;
-  let first = L.top + cap;
-  let result = layOut(cap, first);
-  while (!result.fits && cap > L.minCap) {
+  const layOutAll = () =>
+    parts.map((part) => layOut(part, cap, part.top + cap));
+  let results = layOutAll();
+  while (results.some((r) => !r.fits) && cap > L.minCap) {
     cap -= 0.25 * scale;
-    first = L.top + cap;
-    result = layOut(cap, first);
-  }
-  for (let i = 0; i < 3; i++) {
-    const centred = firstFor(result.height);
-    if (Math.abs(centred - first) < 0.5) break;
-    const moved = layOut(cap, centred);
-    if (!moved.fits) break;
-    first = centred;
-    result = moved;
+    results = layOutAll();
   }
 
   const fill = `rgb(${ink.join(",")})`;
   ctx.textBaseline = "alphabetic";
-  for (const line of result.lines) {
-    const baseline = first + line.baseline;
-    if (line.barAt !== null)
-      drawFlavorBar(ctx, L.originX, L.rightX, first + line.barAt, ink, scale);
-    let x = L.originX;
-    line.words.forEach((word, i) => {
-      if (i > 0) x += spaceOf(word.italicSpace, cap);
-      for (const piece of word.pieces) {
-        if (piece.kind === "symbol") {
-          const size = cap * L.symbolSize;
-          const img = symbols.get(piece.code);
-          const sy = baseline + cap * L.symbolDrop - size;
-          if (img) ctx.drawImage(img, x, sy, size, size);
-          x += cap * (L.symbolSize + L.symbolGap);
-        } else {
-          setFont(ctx, piece.italic ? ITALIC : ROMAN, cap);
-          ctx.fillStyle = fill;
-          drawRun(ctx, piece.text, x, baseline);
-          x += measureRun(ctx, piece.text);
+  parts.forEach((part, i) => {
+    // Centre each part vertically. Centring moves the lines, which can change
+    // what wraps around the P/T box, so settle it.
+    let result = results[i];
+    let first = part.top + cap;
+    for (let j = 0; j < 3; j++) {
+      const centred =
+        part.top +
+        Math.max(0, (part.bottom - part.top - result.height) / 2) +
+        cap;
+      if (Math.abs(centred - first) < 0.5) break;
+      const moved = layOut(part, cap, centred);
+      if (!moved.fits) break;
+      first = centred;
+      result = moved;
+    }
+    drawLines(result, first);
+  });
+
+  function drawLines(result: Layout, first: number) {
+    for (const line of result.lines) {
+      const baseline = first + line.baseline;
+      if (line.barAt !== null)
+        drawFlavorBar(ctx, L.originX, L.rightX, first + line.barAt, ink, scale);
+      let x = L.originX;
+      line.words.forEach((word, i) => {
+        if (i > 0) x += spaceOf(word.italicSpace, cap);
+        for (const piece of word.pieces) {
+          if (piece.kind === "symbol") {
+            const size = cap * L.symbolSize;
+            const img = symbols.get(piece.code);
+            const sy = baseline + cap * L.symbolDrop - size;
+            if (img) ctx.drawImage(img, x, sy, size, size);
+            x += cap * (L.symbolSize + L.symbolGap);
+          } else {
+            setFont(ctx, piece.italic ? ITALIC : ROMAN, cap);
+            ctx.fillStyle = fill;
+            drawRun(ctx, piece.text, x, baseline);
+            x += measureRun(ctx, piece.text);
+          }
         }
-      }
-    });
+      });
+    }
   }
 }
 
