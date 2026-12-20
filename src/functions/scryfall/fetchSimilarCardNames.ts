@@ -1,10 +1,11 @@
 import { SCRYFALL_API_BASE } from "./constants";
+import { scryfallFetch } from "./scryfallClient";
 
 export const fetchSimilarCardNames = async (
   cardName: string,
 ): Promise<string[]> => {
   try {
-    const response = await fetch(
+    const response = await scryfallFetch(
       `${SCRYFALL_API_BASE}/cards/search?q=${encodeURIComponent(
         cardName,
       )}&unique=cards&order=edhrec`,

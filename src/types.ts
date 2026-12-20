@@ -19,6 +19,8 @@ export interface CardWithMetadata extends Card {
   customImageUrls?: string[];
   imageUrls: string[];
   isDoubleFaced: boolean;
+  // False until every printing has been fetched (done when the card is opened)
+  printingsLoaded?: boolean;
   suggestedSimilarNames?: string[];
 }
 export interface DeckWithMetadata extends Deck {
@@ -35,6 +37,7 @@ export interface ScryfallCardText {
 
 export interface ScryfallCard extends ScryfallCardText {
   id: string;
+  oracle_id?: string;
   name: string;
   set: string;
   set_name: string;
@@ -56,6 +59,7 @@ export interface ScryfallCard extends ScryfallCardText {
   card_faces?: Array<
     ScryfallCardText & {
       name?: string;
+      oracle_id?: string;
       image_uris?: {
         small: string;
         normal: string;

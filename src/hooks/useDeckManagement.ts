@@ -1,14 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDeckList } from "../functions/copyDeckList";
 import { parseDeck } from "../functions/parseDeck";
-import { fetchAllCardMetadata } from "../functions/scryfall/fetchCardArt";
+import {
+  fetchAllCardMetadata,
+  fetchPrintingsFor,
+} from "../functions/scryfall/fetchCardArt";
 import { CardWithMetadata, DeckWithMetadata, StatusType } from "../types";
 export function useDeckManagement() {
   const [deckText, setDeckText] = useState("");
   const [currentDeck, setCurrentDeck] = useState<DeckWithMetadata | null>(null);
   const [status, setStatus] = useState({ message: "", type: "" as StatusType });
   const [isLoading, setIsLoading] = useState(false);
-  const [loadingIndex, setLoadingIndex] = useState<number | null>(null);
+  // Cards still waiting on their Scryfall lookup
+  const [loadingIndices, setLoadingIndices] = useState<Set<number>>(
+    () => new Set(),
+  );
+  // Cards whose full printings list is being fetched right now
+  const printingsInFlight = useRef<Set<number>>(new Set());
   const [artLoadingComplete, setArtLoadingComplete] = useState(false);
 
   const deck = parseDeck(deckText);
@@ -59,22 +67,30 @@ export function useDeckManagement() {
   };
 
   const createFetchCallbacks = () => {
-    const onStartFetch = (index: number) => {
-      setLoadingIndex(index);
-    };
-
     const onFetched = (index: number, card: CardWithMetadata) => {
+      setLoadingIndices((prev) => {
+        const next = new Set(prev);
+        next.delete(index);
+        return next;
+      });
       setCurrentDeck((prevDeck) => {
         if (!prevDeck) {
           return prevDeck;
         }
         const updatedCards = [...prevDeck.cards];
-        if (!updatedCards[index].customImageUrl) {
+        const existing = updatedCards[index];
+        if (
+          !existing.customImageUrl &&
+          !(existing.customImageUrls && existing.customImageUrls.length > 0)
+        ) {
           updatedCards[index] = card;
         } else {
+          // Keep the custom image, but take the fresh Scryfall data
           updatedCards[index] = {
-            ...updatedCards[index],
+            ...existing,
             allPrintings: card.allPrintings,
+            selectedIndex: card.selectedIndex,
+            printingsLoaded: card.printingsLoaded,
             quantity: card.quantity,
           };
         }
@@ -85,7 +101,7 @@ export function useDeckManagement() {
       });
     };
 
-    return { onStartFetch, onFetched };
+    return { onFetched };
   };
 
   const fetchCardAtIndex = async (index: number, cardName?: string) => {
@@ -93,14 +109,13 @@ export function useDeckManagement() {
 
     const card = currentDeck.cards[index];
     const cardToFetch = cardName ? { ...card, name: cardName } : card;
-    setLoadingIndex(index);
+    setLoadingIndices((prev) => new Set(prev).add(index));
 
     try {
       const { onFetched } = createFetchCallbacks();
 
       await fetchAllCardMetadata({
         cards: [cardToFetch],
-        onStartFetch: () => {},
         onFetched: (_, fetchedCard) => onFetched(index, fetchedCard),
       });
     } catch (error) {
@@ -110,7 +125,51 @@ export function useDeckManagement() {
         type: "error",
       });
     } finally {
-      setLoadingIndex(null);
+      setLoadingIndices((prev) => {
+        const next = new Set(prev);
+        next.delete(index);
+        return next;
+      });
+    }
+  };
+
+  // Fetch every printing of a card so its art can be changed. Done on demand
+  // because it is a /cards/search request, which Scryfall limits to 2/second.
+  const loadPrintingsAtIndex = async (index: number) => {
+    const card = currentDeck?.cards[index];
+    const current = card?.allPrintings[card.selectedIndex];
+    if (
+      !card ||
+      !current?.id ||
+      card.printingsLoaded !== false ||
+      printingsInFlight.current.has(index)
+    ) {
+      return;
+    }
+
+    printingsInFlight.current.add(index);
+    try {
+      const printings = await fetchPrintingsFor(current);
+      setCurrentDeck((prevDeck) => {
+        if (!prevDeck) return prevDeck;
+        const latest = prevDeck.cards[index];
+        // The deck may have been reloaded, or the art changed, while fetching
+        if (latest?.allPrintings[latest.selectedIndex]?.id !== current.id) {
+          return prevDeck;
+        }
+        const updatedCards = [...prevDeck.cards];
+        updatedCards[index] = {
+          ...latest,
+          allPrintings: printings,
+          selectedIndex: printings.findIndex(
+            (printing) => printing.id === current.id,
+          ),
+          printingsLoaded: true,
+        };
+        return { ...prevDeck, cards: updatedCards };
+      });
+    } finally {
+      printingsInFlight.current.delete(index);
     }
   };
 
@@ -126,6 +185,7 @@ export function useDeckManagement() {
     const preservedCards = buildPreservedCardsMap();
     const initialCards = buildInitialCards(preservedCards);
 
+    setLoadingIndices(new Set(initialCards.map((_, index) => index)));
     setCurrentDeck({
       cards: initialCards,
       numCards: deck.numCards,
@@ -133,11 +193,10 @@ export function useDeckManagement() {
     });
 
     try {
-      const { onStartFetch, onFetched } = createFetchCallbacks();
+      const { onFetched } = createFetchCallbacks();
 
       await fetchAllCardMetadata({
         cards: deck.cards,
-        onStartFetch,
         onFetched,
       });
 
@@ -149,7 +208,7 @@ export function useDeckManagement() {
         type: "error",
       });
     } finally {
-      setLoadingIndex(null);
+      setLoadingIndices(new Set());
       setIsLoading(false);
     }
   };
@@ -162,9 +221,10 @@ export function useDeckManagement() {
     status,
     setStatus,
     isLoading,
-    loadingIndex,
+    loadingIndices,
     artLoadingComplete,
     handleLoadArt,
     fetchCardAtIndex,
+    loadPrintingsAtIndex,
   };
 }

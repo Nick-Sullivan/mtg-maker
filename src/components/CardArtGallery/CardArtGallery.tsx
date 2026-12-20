@@ -5,10 +5,10 @@ import "./CardArtGallery.css";
 interface Params {
   cards: CardWithMetadata[];
   onCardClick: (index: number) => void;
-  loadingIndex: number | null;
+  loadingIndices: Set<number>;
 }
 
-export function CardArtGallery({ cards, onCardClick, loadingIndex }: Params) {
+export function CardArtGallery({ cards, onCardClick, loadingIndices }: Params) {
   return (
     <div className="card-art-container">
       {cards.map((card, index) => (
@@ -16,8 +16,8 @@ export function CardArtGallery({ cards, onCardClick, loadingIndex }: Params) {
           key={index}
           card={card}
           onClick={() => onCardClick(index)}
-          isLoading={loadingIndex === index}
-          isLoaded={loadingIndex === null || loadingIndex > index}
+          isLoading={loadingIndices.has(index)}
+          isLoaded={!loadingIndices.has(index)}
         />
       ))}
     </div>

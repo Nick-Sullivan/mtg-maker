@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ActionButton } from "../../components/ActionButton/ActionButton";
 import { CardArtGallery } from "../../components/CardArtGallery/CardArtGallery";
 import { CardArtModal } from "../../components/CardArtModal/CardArtModal";
@@ -19,10 +20,11 @@ export function ProxyMaker() {
     status,
     setStatus,
     isLoading,
-    loadingIndex,
+    loadingIndices,
     artLoadingComplete,
     handleLoadArt,
     fetchCardAtIndex,
+    loadPrintingsAtIndex,
   } = useDeckManagement();
 
   const {
@@ -68,6 +70,13 @@ export function ProxyMaker() {
       ? currentDeck.cards[selectedCardIndex]
       : null;
 
+  // Opening a card's art picker is what loads its other printings
+  useEffect(() => {
+    if (selectedCardIndex !== null && selectedCard?.printingsLoaded === false) {
+      loadPrintingsAtIndex(selectedCardIndex);
+    }
+  }, [selectedCardIndex, selectedCard?.printingsLoaded]);
+
   return (
     <div className="container">
       <div className="header">
@@ -101,7 +110,7 @@ export function ProxyMaker() {
         <CardArtGallery
           cards={currentDeck.cards}
           onCardClick={handleCardClick}
-          loadingIndex={loadingIndex}
+          loadingIndices={loadingIndices}
         />
       )}
 

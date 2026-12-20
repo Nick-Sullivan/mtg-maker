@@ -11,7 +11,8 @@ export const formatDeckList = (deck: DeckWithMetadata): string => {
       lines.push(`${card.quantity}x ${card.name} [CUSTOM]`);
     } else {
       const selectedPrinting = card.allPrintings[card.selectedIndex];
-      const setInfo = selectedPrinting
+      // A card that failed to load has a placeholder printing with no set
+      const setInfo = selectedPrinting?.set
         ? ` [${selectedPrinting.set.toUpperCase()}:${
             selectedPrinting.collector_number
           }]`

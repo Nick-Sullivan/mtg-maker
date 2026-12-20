@@ -276,6 +276,11 @@ export function CardArtModal({
 
           {!hasCustomImageSingleFaced && (
             <div className="modal-footer">
+              {card.printingsLoaded === false && (
+                <div className="modal-printings-loading">
+                  Loading other printings…
+                </div>
+              )}
               <div className="modal-thumbnails">
                 {card.allPrintings.map((printing, index) => {
                   const {

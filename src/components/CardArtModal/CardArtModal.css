@@ -419,3 +419,10 @@
     border-top: none;
   }
 }
+
+.modal-printings-loading {
+  font-size: 0.85em;
+  opacity: 0.7;
+  text-align: center;
+  padding-bottom: 6px;
+}

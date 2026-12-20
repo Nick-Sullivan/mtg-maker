@@ -30,6 +30,10 @@
 
 .card-art-item img {
   width: 100%;
+  /* Hold the card's shape (Scryfall "normal" is 488x680) while the image
+     downloads, so the grid doesn't collapse when the spinners are swapped out */
+  aspect-ratio: auto 488 / 680;
+  background: rgba(var(--col-surface-dark-rgb), 0.6);
   border-radius: 8px;
   box-shadow:
     0 4px 8px rgba(0, 0, 0, 0.4),
