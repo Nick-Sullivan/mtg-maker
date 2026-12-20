@@ -37,7 +37,6 @@ export interface ScryfallCardText {
 
 export interface ScryfallCard extends ScryfallCardText {
   id: string;
-  oracle_id?: string;
   name: string;
   set: string;
   set_name: string;
@@ -59,7 +58,6 @@ export interface ScryfallCard extends ScryfallCardText {
   card_faces?: Array<
     ScryfallCardText & {
       name?: string;
-      oracle_id?: string;
       image_uris?: {
         small: string;
         normal: string;

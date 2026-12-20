@@ -198,34 +198,13 @@ export const fetchAllCardMetadata = async ({
 };
 
 // Every printing of a card, with `current` guaranteed to be in the list.
-// Searches by oracle id rather than name, so the results are exactly this
-// card and not others whose names start the same way.
+// Searches by exact name rather than oracle id: tokens like "Insect" have a
+// different oracle id for every variant (1/1 flying, 1/1 deathtouch, ...) and
+// all of them are useful art choices.
 export const fetchPrintingsFor = async (
   current: ScryfallCard,
 ): Promise<ScryfallCard[]> => {
-  const oracleId = current.oracle_id ?? current.card_faces?.[0]?.oracle_id;
-  let printings: ScryfallCard[] = [];
-  if (oracleId) {
-    try {
-      const response = await scryfallFetch(
-        `${SCRYFALL_API_BASE}/cards/search?q=${encodeURIComponent(
-          `oracleid:${oracleId} include:extras`,
-        )}&unique=prints&order=released`,
-      );
-      if (response.ok) {
-        const data: ScryfallSearchResponse = await response.json();
-        printings = data.data;
-      } else {
-        console.error(
-          `Failed to fetch printings for ${current.name}: ${response.status}`,
-        );
-      }
-    } catch (error) {
-      console.error(`Error fetching printings for ${current.name}:`, error);
-    }
-  } else {
-    printings = await fetchAllPrintings(current.name);
-  }
+  const printings = await fetchAllPrintings(current.name);
   // Scryfall only returns the first page of printings, so a card with many
   // printings (basic lands especially) can be missing the current one
   if (!printings.some((printing) => printing.id === current.id)) {
