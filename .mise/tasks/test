@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Runs the tests"
+#MISE alias="t"
+set -e
+npm test
